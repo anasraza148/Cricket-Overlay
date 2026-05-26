@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Professional Cricket Overlay</title>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;900&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Poppins', sans-serif; }
+        body { background: transparent; overflow: hidden; width: 100vw; height: 100vh; }
+
+        /* --- Partnership Banner (Scoreboard ke upar) --- */
+        #partnership-banner {
+            position: absolute;
+            bottom: 190px; /* Scoreboard ke bilkul upar */
+            left: 50%;
+            transform: translateX(-50%) translateY(20px);
+            width: 700px;
+            background: linear-gradient(90deg, #0f2027 0%, #203a43 50%, #2c5364 100%);
+            border: 2px solid #f1c40f;
+            border-radius: 5px;
+            display: none; /* Default Hidden */
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 20px;
+            color: white;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.5);
+            opacity: 0;
+            transition: all 0.5s ease;
+            z-index: 2000;
+        }
+
+        #partnership-banner.active {
+            display: flex;
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
+        .pship-player { font-weight: 800; font-size: 1.1rem; text-transform: uppercase; color: #00d2ff; }
+        .pship-stats { text-align: center; }
+        .pship-main { font-size: 1.6rem; font-weight: 900; color: #f1c40f; line-height: 1; }
+        .pship-sub { font-size: 0.8rem; font-weight: 600; opacity: 0.8; }
+
+        /* --- Scoreboard Styles (Original) --- */
+        #overlay-container {
+            position: absolute;
+            bottom: 40px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            transition: all 0.6s ease;
+        }
+        #overlay-container.hidden { bottom: -200px; opacity: 0; }
+        .main-board { display: flex; background: linear-gradient(90deg, #1e3c72 0%, #2a5298 100%); border: 2px solid rgba(255,255,255,0.3); border-radius: 10px; color: white; min-width: 850px; overflow: hidden; }
+                .score-section { 
+            padding: 15px 25px; 
+            background: #e74c3c; 
+            border-right: 4px solid #f1c40f; 
+            text-align: center; 
+            box-shadow: inset -5px 0 10px rgba(0,0,0,0.2);
+        }
+        .team-names {
+            font-size: 0.9rem;
+            font-weight: 600;
+            margin-bottom: 2px;
+            letter-spacing: 0.5px;
+        }
+               /* Batting karne wali team ko Black Text aur Bold look dene ke liye updated class */
+        .batting-highlight { 
+            color: #000000;          /* Text color black kiya */
+            font-weight: 900;        /* Extra bold style */
+            font-size: 1rem;         /* Text ko thoda bada kiya */
+            background: #f1c40f;     /* Background ko pure gold/yellow kiya taake black text ulat kar dikhe */
+            padding: 3px 8px;        /* Padding thodi barhaye taake text clear rahe */
+            border-radius: 4px;
+            display: inline-block;
+            text-transform: uppercase;
+        }
+
+        .bowling-text {
+            color: #ffffff;
+            opacity: 0.9;
+            padding: 2px 4px;
+            display: inline-block;
+        }
+
+        .main-runs { font-size: 2.5rem; font-weight: 900; }
+        .players-section { flex-grow: 1; display: flex; flex-direction: column; padding: 10px 20px; background: rgba(0,0,0,0.4); justify-content: center; }
+        .player-row { display: flex; justify-content: space-between; font-size: 1.1rem; font-weight: 600; margin: 4px 0; }
+        .p-score { font-weight: 900; color: #00d2ff; }
+        .bowler-section { padding: 15px 20px; background: rgba(0,0,0,0.6); min-width: 180px; }
+        .this-over { padding: 15px; background: rgba(0,0,0,0.8); display: flex; gap: 8px; }
+        .ball-circle { width: 30px; height: 30px; background: white; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.9rem; font-weight: 900; color: black; }
+        /* Squad Screen Styles (Same as before) */
+        #squad-screen { position: fixed; top: 45%; left: 50%; transform: translate(-50%, -50%) scale(0.8); width: 850px; background: linear-gradient(180deg, #1e3c72 0%, #0a1931 100%); border: 4px solid #f1c40f; border-radius: 20px; z-index: 10000; display: none; flex-direction: column; transition: all 0.5s ease; opacity: 0; }
+        #squad-screen.active { opacity: 1; transform: translate(-50%, -50%) scale(1); display: flex; }
+        .squad-header { background: #f1c40f; padding: 20px; text-align: center; }
+        .squad-list-grid { padding: 30px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 30px; row-gap: 15px; }
+        .player-row-item { background: rgba(255, 255, 255, 0.1); padding: 15px 20px; border-left: 6px solid #f1c40f; font-size: 1.4rem; font-weight: 800; color: white; text-transform: uppercase; }
+        /* Full Scorecard Overlay */
+#full-scorecard-screen {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) scale(0.9);
+    width: 900px;
+    background: linear-gradient(180deg, #1e3c72 0%, #061121 100%);
+    border: 3px solid #f1c40f;
+    border-radius: 15px;
+    z-index: 15000;
+    display: none;
+    flex-direction: column;
+    color: white;
+    box-shadow: 0 0 50px rgba(0,0,0,0.8);
+    transition: all 0.4s ease;
+}
+
+#full-scorecard-screen.active { display: flex; transform: translate(-50%, -50%) scale(1); opacity: 1; }
+
+.sc-header { background: #f1c40f; color: #1e3c72; padding: 15px; text-align: center; }
+.sc-header h2 { font-weight: 900; text-transform: uppercase; margin: 0; }
+.sc-header span { font-size: 0.9rem; font-weight: 600; opacity: 0.8; }
+
+.sc-body { padding: 20px; overflow-y: auto; max-height: 70vh; }
+.sc-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+.sc-table th { text-align: left; border-bottom: 1px solid rgba(255,255,255,0.2); padding: 10px; color: #f1c40f; font-size: 0.8rem; }
+.sc-table td { padding: 10px; border-bottom: 1px solid rgba(255,255,255,0.05); font-weight: 600; }
+
+.not-out { color: #00d2ff; }
+.out-detail { font-size: 0.75rem; color: #aaa; display: block; font-weight: 400; }
+.boundary-anim {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) scale(0);
+    font-size: 8rem;
+    font-weight: 900;
+    color: #f1c40f;
+    text-shadow: 0 0 20px rgba(0,0,0,0.5), 0 0 40px #f1c40f;
+    z-index: 20000;
+    pointer-events: none;
+    transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    text-transform: uppercase;
+    font-style: italic;
+    opacity: 0;
+}
+
+.boundary-anim.show {
+    transform: translate(-50%, -50%) scale(1.2);
+    opacity: 1;
+}
+
+/* 4 aur 6 ke liye alag colors */
+.boundary-anim.four { color: #00d2ff; text-shadow: 0 0 20px #00d2ff; }
+.boundary-anim.six { color: #f1c40f; text-shadow: 0 0 20px #f1c40f; }
+
+/* --- Target/Remaining Bar Style --- */
+#target-bar {
+    position: absolute;
+    bottom: 185px; /* Scoreboard ke upar (Partnership banner ke paas) */
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    width: 600px;
+    background: rgba(0, 0, 0, 0.85);
+    border-top: 3px solid #f1c40f;
+    display: none;
+    justify-content: center;
+    align-items: center;
+    padding: 6px 15px;
+    color: white;
+    font-weight: 700;
+    font-size: 1.1rem;
+    border-radius: 5px 5px 0 0;
+    z-index: 1500;
+    opacity: 0;
+    transition: all 0.4s ease;
+}
+
+#target-bar.active {
+    display: flex;
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+}
+
+.target-highlight { color: #f1c40f; margin: 0 10px; font-size: 1.3rem; }
+.need-text { text-transform: uppercase; letter-spacing: 1px; }
+        /* --- Fall of Wickets Comparison Banner Style --- */
+        #fow-comparison-banner {
+            position: absolute;
+            bottom: 185px; /* Remaining runs ki tarah patti se thoda upar */
+            left: 50%;
+            transform: translateX(-50%) translateY(20px);
+            width: 750px;
+            background: rgba(15, 32, 39, 0.95);
+            border: 2px solid #e74c3c;
+            border-radius: 8px;
+            display: none; /* Default Hidden */
+            flex-direction: column;
+            padding: 10px 15px;
+            color: white;
+            box-shadow: 0 8px 25px rgba(0,0,0,0.6);
+            opacity: 0;
+            transition: all 0.4s ease;
+            z-index: 1400;
+        }
+
+        #fow-comparison-banner.active {
+            display: flex;
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
+        .fow-banner-title {
+            text-align: center;
+            font-size: 0.9rem;
+            font-weight: 900;
+            color: #f1c40f;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            margin-bottom: 5px;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+            padding-bottom: 3px;
+        }
+
+        .fow-team-row {
+            display: flex;
+            align-items: center;
+            padding: 4px 0;
+        }
+
+        .fow-team-name {
+            width: 120px;
+            font-weight: 800;
+            font-size: 0.9rem;
+            color: #00d2ff;
+            text-transform: uppercase;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .fow-wickets-container {
+            display: flex;
+            gap: 10px;
+            flex-grow: 1;
+            overflow-x: auto;
+            padding-left: 10px;
+        }
+
+        .fow-wicket-box {
+            background: rgba(255, 255, 255, 0.1);
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            white-space: nowrap;
+            border-bottom: 2px solid #e74c3c;
+        }
+        /* --- Winning Announcement Banner Style --- */
+        #winning-banner {
+            position: absolute;
+            bottom: 185px; /* Main scoreboard se thoda upar */
+            left: 50%;
+            transform: translateX(-50%) translateY(30px);
+            width: 750px;
+            background: linear-gradient(135deg, #d4af37 0%, #aa7c11 100%); /* Gold Premium Theme */
+            border: 3px solid #ffffff;
+            border-radius: 12px;
+            display: none; /* Default Hidden */
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            color: #000000; /* Dark text on gold */
+            box-shadow: 0 10px 30px rgba(0,0,0,0.7), 0 0 20px rgba(212,175,55,0.5);
+            opacity: 0;
+            transition: all 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            z-index: 5000;
+        }
+
+        #winning-banner.active {
+            display: flex;
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
+        .win-title {
+            font-size: 1.1rem;
+            font-weight: 900;
+            letter-spacing: 3px;
+            color: #ffffff;
+            text-shadow: 1px 1px 3px rgba(0,0,0,0.5);
+            margin-bottom: 5px;
+            text-transform: uppercase;
+        }
+
+        .win-team-name {
+            font-size: 2.5rem;
+            font-weight: 900;
+            text-transform: uppercase;
+            color: #ffffff;
+            text-shadow: 2px 4px 10px rgba(0,0,0,0.4);
+            line-height: 1.1;
+            text-align: center;
+        }
+
+        .win-margin {
+            font-size: 1.3rem;
+            font-weight: 700;
+            margin-top: 8px;
+            color: #111111;
+            background: rgba(255,255,255,0.4);
+            padding: 3px 15px;
+            border-radius: 20px;
+            text-transform: uppercase;
+        }
+
+    </style>
+</head>
+<body>
+
+    <!-- Partnership Banner -->
+    <div id="partnership-banner">
+        <div class="pship-player" id="ps-p1">BATSMAN 1</div>
+        <div class="pship-stats">
+            <div class="pship-sub">PARTNERSHIP</div>
+            <div class="pship-main"><span id="ps-runs">0</span> (<span id="ps-balls">0</span>)</div>
+            <div class="pship-sub">4s: <span id="ps-4s">0</span> | 6s: <span id="ps-6s">0</span></div>
+        </div>
+        <div class="pship-player" id="ps-p2">BATSMAN 2</div>
+    </div>
+
+    <div id="squad-screen">
+        <div class="squad-header"><h1 id="display-team-name">TEAM NAME</h1></div>
+        <div class="squad-list-grid" id="full-squad-list"></div>
+    </div>
+<div id="full-scorecard-screen">
+    <div class="sc-header">
+        <h2 id="sc-batting-team">TEAM NAME</h2>
+        <span id="sc-match-vs">vs Bowling Team</span>
+    </div>
+    <div class="sc-body">
+        <table class="sc-table">
+            <thead>
+                <tr>
+                    <th>BATSMAN</th>
+                    <th>R</th>
+                    <th>B</th>
+                    <th>4s</th>
+                    <th>6s</th>
+                    <th>SR</th>
+                </tr>
+            </thead>
+            <tbody id="sc-batsmen-list">
+                <!-- Data yahan JS se ayega -->
+            </tbody>
+        </table>
+
+        <table class="sc-table">
+            <thead>
+                <tr>
+                    <th>BOWLER</th>
+                    <th>O</th>
+                    <th>R</th>
+                    <th>W</th>
+                    <th>ER</th>
+                </tr>
+            </thead>
+            <tbody id="sc-bowlers-list">
+                <!-- Data yahan JS se ayega -->
+            </tbody>
+        </table>
+    </div>
+</div>
+<div id="target-bar">
+    <span class="need-text">Need</span>
+    <span class="target-highlight" id="req-runs">0</span>
+    <span class="need-text">Runs off</span>
+    <span class="target-highlight" id="req-balls">0</span>
+    <span class="need-text">Balls | Target: <span id="req-target">0</span></span>
+</div>
+    <!-- Fall of Wickets Comparison Banner -->
+    <div id="fow-comparison-banner">
+        <div class="fow-banner-title">FALL OF WICKETS COMPARISON</div>
+        
+        <!-- Team 1 FOW Row -->
+        <div class="fow-team-row" id="fow-row-t1">
+            <div class="fow-team-name" id="fow-name-t1">TEAM 1</div>
+            <div class="fow-wickets-container" id="fow-list-t1">
+                <!-- Wickets data yahan dynamic ayega -->
+            </div>
+        </div>
+        
+        <!-- Team 2 FOW Row (Sirf 2nd Inning mein comparison ke liye chalay gey) -->
+        <div class="fow-team-row" id="fow-row-t2" style="margin-top: 5px; border-top: 1px dashed rgba(255,255,255,0.1); padding-top: 5px;">
+            <div class="fow-team-name" id="fow-name-t2">TEAM 2</div>
+            <div class="fow-wickets-container" id="fow-list-t2">
+                <!-- Wickets data yahan dynamic ayega -->
+            </div>
+        </div>
+    </div>
+    <!-- Winning Announcement Banner -->
+    <div id="winning-banner">
+        <div class="win-title">🎉 MATCH WINNER 🎉</div>
+        <div class="win-team-name" id="win-display-team">TEAM NAME</div>
+        <div class="win-margin" id="win-display-margin">WON BY 0 RUNS</div>
+    </div>
+
+           <div id="overlay-container">
+        <div class="main-board">
+            <div class="score-section">
+                <div class="team-names"><span id="ov-bat-team">BAT</span> <span style="font-size:0.8rem; opacity:0.7;">vs</span> <span id="ov-bowl-team">BOWL</span></div>
+                <div class="main-runs"><span id="ov-runs">0</span>-<span id="ov-wickets">0</span></div>
+                <div>Overs: <span id="ov-overs">0.0</span></div>
+            </div>
+            <div class="players-section">
+                <div class="player-row"><span>🏏 <span id="ov-s-name">Striker</span>*</span><span class="p-score"><span id="ov-s-r">0</span>(<span id="ov-s-b">0</span>)</span></div>
+                <div class="player-row"><span>🏏 <span id="ov-ns-name">Non-Striker</span></span><span class="p-score"><span id="ov-ns-r">0</span>(<span id="ov-ns-b">0</span>)</span></div>
+            </div>
+            <div class="bowler-section" style="display: flex; flex-direction: column; justify-content: center; gap: 4px;">
+                <div>🥎 <span id="ov-b-name">Bowler</span></div>
+                <div style="font-size: 0.8rem; opacity: 0.9;">O: <span id="ov-b-o">0.0</span> | W: <span id="ov-b-w">0</span> | R: <span id="ov-b-r">0</span></div>
+                <div id="ov-timeline" style="display: flex; gap: 5px; margin-top: 2px; align-items: center;"></div>
+            </div>
+        </div>
+    </div>
+
+<div id="boundary-animation" class="boundary-anim">SIX</div>
+
+  <script>
+    const firebaseConfig = {
+        apiKey: "AIzaSyDjV64bSep1KPnSqLNC-WXf3Kbi6KcTxG0",
+        authDomain: "cricflow26669.firebaseapp.com",
+        projectId: "cricflow26669",
+        storageBucket: "cricflow26669.firebasestorage.app",
+        messagingSenderId: "576287490146",
+        appId: "1:576287490146:web:4f23aabe9f1e7766f5113b",
+        databaseURL: "https://cricflow26669-default-rtdb.firebaseio.com"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const database = firebase.database();
+
+    // 1. Main Match Data Listener
+    database.ref('matchData').on('value', (snapshot) => {
+        const data = snapshot.val();
+        if(data) {
+            document.getElementById('ov-bat-team').innerText = data.battingTeam;
+            document.getElementById('ov-runs').innerText = data.runs;
+            document.getElementById('ov-wickets').innerText = data.wickets;
+            document.getElementById('ov-overs').innerText = data.overs;
+            document.getElementById('ov-s-name').innerText = data.striker.name;
+            document.getElementById('ov-s-r').innerText = data.striker.runs;
+            document.getElementById('ov-s-b').innerText = data.striker.balls;
+            document.getElementById('ov-ns-name').innerText = data.nonStriker.name;
+            document.getElementById('ov-ns-r').innerText = data.nonStriker.runs;
+            document.getElementById('ov-ns-b').innerText = data.nonStriker.balls;
+
+            if(data.partnership) {
+                document.getElementById('ps-p1').innerText = data.striker.name;
+                document.getElementById('ps-p2').innerText = data.nonStriker.name;
+                document.getElementById('ps-runs').innerText = data.partnership.runs;
+                document.getElementById('ps-balls').innerText = data.partnership.balls;
+                document.getElementById('ps-4s').innerText = data.partnership.fours || 0;
+                document.getElementById('ps-6s').innerText = data.partnership.sixes || 0;
+            }
+        }
+    });
+
+    // 2. Full Scorecard Listener (Updated for Live Stats & Filtered Bowlers)
+    database.ref('scorecardControl').on('value', (snapshot) => {
+    const data = snapshot.val();
+    const screen = document.getElementById('full-scorecard-screen');
+    const overlayContainer = document.getElementById('overlay-container');
+
+    if (data && data.visible) {
+        document.getElementById('sc-batting-team').innerText = data.battingTeam;
+        document.getElementById('sc-match-vs').innerText = "vs " + data.bowlingTeam;
+
+        // --- Batsmen Table ---
+        let bHtml = "";
+        // Out hone wale Batsmen
+        if(data.batsmen) {
+            data.batsmen.forEach(p => {
+                let sr = p.balls > 0 ? ((p.runs / p.balls) * 100).toFixed(1) : "0.0";
+                bHtml += `<tr>
+                    <td>${p.name} <span class="out-detail">out</span></td>
+                    <td>${p.runs}</td><td>${p.balls}</td><td>${p.fours || 0}</td><td>${p.sixes || 0}</td><td>${sr}</td>
+                </tr>`;
+            });
+        }
+        // Current Batsmen (Striker & Non-Striker)
+        if(data.currentBatsmen) {
+            data.currentBatsmen.forEach(p => {
+                let sr = p.balls > 0 ? ((p.runs / p.balls) * 100).toFixed(1) : "0.0";
+                bHtml += `<tr class="not-out">
+                    <td>${p.name}*</td>
+                    <td>${p.runs}</td><td>${p.balls}</td><td>${p.fours || 0}</td><td>${p.sixes || 0}</td><td>${sr}</td>
+                </tr>`;
+            });
+        }
+        document.getElementById('sc-batsmen-list').innerHTML = bHtml;
+
+        // --- Bowlers Table (Filtered & Live) ---
+        let bowlHtml = "";
+        if(data.bowlers) {
+            Object.keys(data.bowlers).forEach(name => {
+                let b = data.bowlers[name];
+                let overs = Math.floor(b.balls / 6) + "." + (b.balls % 6);
+                
+                // Economy Rate: (Runs / Total Overs Bowled)
+                let totalOversDecimal = b.balls / 6;
+                let er = totalOversDecimal > 0 ? (b.runs / totalOversDecimal).toFixed(2) : "0.00";
+                
+                bowlHtml += `<tr>
+                    <td>${name}</td>
+                    <td>${overs}</td>
+                    <td>${b.runs}</td>
+                    <td>${b.wickets}</td>
+                    <td>${er}</td>
+                </tr>`;
+            });
+        }
+        document.getElementById('sc-bowlers-list').innerHTML = bowlHtml;
+
+        screen.style.display = 'flex';
+        overlayContainer.classList.add('hidden');
+        setTimeout(() => screen.classList.add('active'), 50);
+    } else {
+        if(screen) screen.classList.remove('active');
+        setTimeout(() => { 
+            if(screen) screen.style.display = 'none'; 
+            overlayContainer.classList.remove('hidden');
+        }, 400);
+    }
+});
+
+    // 3. Partnership Visibility Listener
+    database.ref('overlayControl/partnership').on('value', (snapshot) => {
+        const visible = snapshot.val();
+        const banner = document.getElementById('partnership-banner');
+        if(visible && banner) {
+            banner.style.display = 'flex';
+            setTimeout(() => banner.classList.add('active'), 10);
+        } else if(banner) {
+            banner.classList.remove('active');
+            setTimeout(() => banner.style.display = 'none', 500);
+        }
+    });
+
+    // 4. Squad Listener
+    database.ref('showSquad').on('value', (snapshot) => {
+        const squadData = snapshot.val();
+        const squadScreen = document.getElementById('squad-screen');
+        const overlayContainer = document.getElementById('overlay-container');
+        if(squadData && squadData.visible) {
+            overlayContainer.classList.add('hidden');
+            document.getElementById('display-team-name').innerText = squadData.teamName;
+            document.getElementById('full-squad-list').innerHTML = squadData.players.map((p, i) => `<div class="player-row-item"><span>${i+1}. ${p}</span></div>`).join('');
+            squadScreen.style.display = 'flex';
+            setTimeout(() => squadScreen.classList.add('active'), 50);
+        } else if(squadScreen) {
+            squadScreen.classList.remove('active');
+            setTimeout(() => { 
+                squadScreen.style.display = 'none'; 
+                overlayContainer.classList.remove('hidden'); 
+            }, 400);
+        }
+    });
+    database.ref('boundarySignal').on('value', (snapshot) => {
+    const data = snapshot.val();
+    if (!data) return;
+
+    const animDiv = document.getElementById('boundary-animation');
+    
+    // Text set karein
+    animDiv.innerText = data.type;
+    
+    // Classes saaf karein aur nayi add karein
+    animDiv.className = 'boundary-anim'; 
+    animDiv.classList.add(data.type.toLowerCase());
+    
+    // Animation show karein
+    animDiv.classList.add('show');
+
+    // 2.5 second baad hide kar dein
+    setTimeout(() => {
+        animDiv.classList.remove('show');
+    }, 2500);
+});
+
+// Target Bar Listener
+database.ref('overlayControl/targetBar').on('value', (snapshot) => {
+    const data = snapshot.val();
+    const bar = document.getElementById('target-bar');
+    
+    if (data && data.visible) {
+        document.getElementById('req-runs').innerText = data.runsNeeded;
+        document.getElementById('req-balls').innerText = data.ballsRemaining;
+        document.getElementById('req-target').innerText = data.target;
+        
+        bar.style.display = 'flex';
+        setTimeout(() => bar.classList.add('active'), 10);
+    } else {
+        if(bar) {
+            bar.classList.remove('active');
+            setTimeout(() => bar.style.display = 'none', 400);
+        }
+    }
+});
+
+    // 1. Main Match Data Listener (Updated with Live Bowler Stats, Timeline Circles & Team Highlighting)
+    database.ref('matchData').on('value', (snapshot) => {
+        const data = snapshot.val();
+        if(data) {
+            // Team Names set karna aur Batting Team ko highlight karna
+            const batTeamSpan = document.getElementById('ov-bat-team');
+            const bowlTeamSpan = document.getElementById('ov-bowl-team');
+            
+            if(batTeamSpan) {
+                batTeamSpan.innerText = data.battingTeam || "BAT";
+                batTeamSpan.className = "batting-highlight"; // Gold Highlight Class
+            }
+            if(bowlTeamSpan) {
+                bowlTeamSpan.innerText = data.bowlingTeam || "BOWL"; // "BOWL" fix ho kar ab real name banega
+                bowlTeamSpan.className = "bowling-text";
+            }
+
+            // Main Score updates
+            document.getElementById('ov-runs').innerText = data.runs;
+            document.getElementById('ov-wickets').innerText = data.wickets;
+            document.getElementById('ov-overs').innerText = data.overs;
+            
+            // Batsmen live stats updates
+            document.getElementById('ov-s-name').innerText = data.striker.name || "Striker";
+            document.getElementById('ov-s-r').innerText = data.striker.runs;
+            document.getElementById('ov-s-b').innerText = data.striker.balls;
+            document.getElementById('ov-ns-name').innerText = data.nonStriker.name || "Non-Striker";
+            document.getElementById('ov-ns-r').innerText = data.nonStriker.runs;
+            document.getElementById('ov-ns-b').innerText = data.nonStriker.balls;
+
+                       // --- BOWLER LIVE DATA FIX (Overs Included) ---
+            if(data.bowler) {
+                document.getElementById('ov-b-name').innerText = data.bowler.name || "Bowler";
+                document.getElementById('ov-b-o').innerText = data.bowler.overs || "0.0"; // Bowler ka live over record (e.g., 1.4)
+                document.getElementById('ov-b-r').innerText = data.bowler.runs;
+                document.getElementById('ov-b-w').innerText = data.bowler.wickets;
+            }
+
+                      // --- BOWLER CURRENT OVER TIMELINE (BOWLER BOX KE ANDAR) FIX ---
+            const timelineContainer = document.getElementById('ov-timeline');
+            if(timelineContainer) {
+                if(data.timeline && data.timeline.length > 0) {
+                    // Har ball ka alag circle render karna bowler stats ke neeche
+                    timelineContainer.innerHTML = data.timeline.map(ball => {
+                        let bgColor = "white";
+                        let textColor = "black";
+                        
+                        if(ball === "W") { bgColor = "#e74c3c"; textColor = "white"; }
+                        else if(ball === "6") { bgColor = "#f1c40f"; textColor = "black"; }
+                        else if(ball === "4") { bgColor = "#00d2ff"; textColor = "white"; }
+                        else if(ball.toString().includes("N") || ball.toString().includes("Wd")) { bgColor = "#555"; textColor = "white"; }
+
+                        // Chote aur clean circles taake bowler box ke andar fit baithain
+                        return `<div class="ball-circle" style="background: ${bgColor}; color: ${textColor}; width: 16px; height: 16px; font-size: 0.7rem; display: flex; align-items: center; justify-content: center; border-radius: 50%; font-weight: 700;">${ball}</div>`;
+                    }).join('');
+                } else {
+                    // Naye over par "This Over" ka text ab nahi aayega, container khali rahega
+                    timelineContainer.innerHTML = '';
+                }
+            }
+
+            // Partnership data handling
+            if(data.partnership) {
+                const p1 = document.getElementById('ps-p1');
+                const p2 = document.getElementById('ps-p2');
+                const pr = document.getElementById('ps-runs');
+                const pb = document.getElementById('ps-balls');
+                const p4 = document.getElementById('ps-4s');
+                const p6 = document.getElementById('ps-6s');
+                
+                if(p1) p1.innerText = data.striker.name || "Batsman 1";
+                if(p2) p2.innerText = data.nonStriker.name || "Batsman 2";
+                if(pr) pr.innerText = data.partnership.runs;
+                if(pb) pb.innerText = data.partnership.balls;
+                if(p4) p4.innerText = data.partnership.fours || 0;
+                if(p6) p6.innerText = data.partnership.sixes || 0;
+            }
+        }
+    });
+
+// 5. Fall of Wickets (FOW) Comparison Listener
+database.ref('overlayControl/fowBar').on('value', (snapshot) => {
+    const data = snapshot.val();
+    const fowBanner = document.getElementById('fow-comparison-banner');
+    
+    if (data && data.visible) {
+        // Names Set karein
+        document.getElementById('fow-name-t1').innerText = data.team1Name;
+        document.getElementById('fow-name-t2').innerText = data.team2Name;
+        
+        // Team 1 Wickets List Render Karen
+        const list1 = document.getElementById('fow-list-t1');
+        if (data.fow1 && data.fow1.length > 0) {
+            list1.innerHTML = data.fow1.map(w => `<div class="fow-wicket-box">${w}</div>`).join('');
+        } else {
+            list1.innerHTML = `<span style="font-size:0.8rem; opacity:0.5;">No wickets fallen</span>`;
+        }
+        
+        // Check karein ke kiya match 2nd Inning mein ja chuka hai
+        const row2 = document.getElementById('fow-row-t2');
+        if (data.currentInnings === 2) {
+            row2.style.display = 'flex'; // Show Team 2 Row for comparison
+            const list2 = document.getElementById('fow-list-t2');
+            if (data.fow2 && data.fow2.length > 0) {
+                list2.innerHTML = data.fow2.map(w => `<div class="fow-wicket-box">${w}</div>`).join('');
+            } else {
+                list2.innerHTML = `<span style="font-size:0.8rem; opacity:0.5;">No wickets fallen</span>`;
+            }
+        } else {
+            row2.style.display = 'none'; // 1st inning mein doosri team ki row ki zaroorat nahi
+        }
+        
+        // Banner Display Active Karen
+        if(fowBanner) {
+            fowBanner.style.display = 'flex';
+            setTimeout(() => fowBanner.classList.add('active'), 10);
+        }
+    } else {
+        if (fowBanner) {
+            fowBanner.classList.remove('active');
+            setTimeout(() => fowBanner.style.display = 'none', 400);
+        }
+    }
+});
+// 6. Winning Announcement Banner Listener
+database.ref('overlayControl/winningBanner').on('value', (snapshot) => {
+    const data = snapshot.val();
+    const winBanner = document.getElementById('winning-banner');
+    
+    if (data && data.visible) {
+        document.getElementById('win-display-team').innerText = data.winnerTeam || "TEAM NAME";
+        document.getElementById('win-display-margin').innerText = data.marginText || "WON THE MATCH";
+        
+        if (winBanner) {
+            winBanner.style.display = 'flex';
+            setTimeout(() => winBanner.classList.add('active'), 10);
+        }
+    } else {
+        if (winBanner) {
+            winBanner.classList.remove('active');
+            setTimeout(() => winBanner.style.display = 'none', 500);
+        }
+    }
+});
+
+</script>
+
+</body>
+</html>
